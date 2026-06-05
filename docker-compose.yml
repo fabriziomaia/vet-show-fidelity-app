@@ -1,0 +1,82 @@
+version: '3.9'
+
+services:
+  # ─────────────────────────────────────────────
+  # PostgreSQL Database
+  # ─────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: vetshow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vetshow
+      POSTGRES_PASSWORD: vetshow123
+      POSTGRES_DB: vetshow_fidelidade
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U vetshow -d vetshow_fidelidade']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - vetshow-network
+
+  # ─────────────────────────────────────────────
+  # Backend API
+  # ─────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vetshow-backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://vetshow:vetshow123@postgres:5432/vetshow_fidelidade?schema=public
+      JWT_SECRET: ${JWT_SECRET:-super-secret-jwt-key-min-32-chars-here}
+      JWT_EXPIRES_IN: 15m
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-super-secret-refresh-key-32-chars}
+      JWT_REFRESH_EXPIRES_IN: 7d
+      BCRYPT_ROUNDS: 12
+      CORS_ORIGINS: ${ADMIN_URL:-http://localhost:3000}
+      RATE_LIMIT_WINDOW_MS: 900000
+      RATE_LIMIT_MAX: 100
+    ports:
+      - '3001:3001'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - vetshow-network
+    volumes:
+      - ./backend/logs:/app/logs
+
+  # ─────────────────────────────────────────────
+  # Admin Panel (Next.js)
+  # ─────────────────────────────────────────────
+  admin:
+    build:
+      context: ./admin
+      dockerfile: Dockerfile
+    container_name: vetshow-admin
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: ${API_URL:-http://localhost:3001/api}
+      NEXT_PUBLIC_APP_NAME: 'Vet Show Fidelidade'
+    ports:
+      - '3000:3000'
+    depends_on:
+      - backend
+    networks:
+      - vetshow-network
+
+volumes:
+  postgres_data:
+
+networks:
+  vetshow-network:
+    driver: bridge

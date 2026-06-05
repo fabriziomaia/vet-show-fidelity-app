@@ -1,0 +1,445 @@
+// ============================================================
+// VET SHOW FIDELIDADE — Prisma Schema
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum AdminRole {
+  SUPER_ADMIN
+  MANAGER
+  ATTENDANT
+}
+
+enum ContractStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  PENDING_RENEWAL
+}
+
+enum TransactionType {
+  CREDIT_PAYMENT
+  CREDIT_CONTRIBUTION
+  CREDIT_RENEWAL_BONUS
+  CREDIT_ADMIN_ADJUSTMENT
+  DEBIT_REDEMPTION
+  DEBIT_ADMIN_ADJUSTMENT
+}
+
+enum RedemptionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum NotificationType {
+  POINTS_ADDED
+  REDEMPTION_APPROVED
+  REDEMPTION_REJECTED
+  CONTRACT_EXPIRING
+  CONTRACT_RENEWED
+  WELCOME
+  GENERAL
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  APPROVE
+  REJECT
+  CONFIRM_PAYMENT
+}
+
+enum PetSpecies {
+  DOG
+  CAT
+  BIRD
+  RABBIT
+  RODENT
+  REPTILE
+  OTHER
+}
+
+enum PetSize {
+  MINI
+  SMALL
+  MEDIUM
+  LARGE
+  GIANT
+}
+
+// ============================================================
+// ADMIN USERS
+// ============================================================
+
+model AdminUser {
+  id           String    @id @default(uuid())
+  name         String
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  role         AdminRole @default(ATTENDANT)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  manualPayments     ManualPayment[]
+  extraContributions ExtraContribution[]
+  redemptionActions  RewardRedemption[]  @relation("RedemptionActionBy")
+  auditLogs          AuditLog[]          @relation("AuditAdminUser")
+
+  @@map("admin_users")
+}
+
+// ============================================================
+// CLIENTS
+// ============================================================
+
+model Client {
+  id           String    @id @default(uuid())
+  name         String
+  email        String    @unique
+  phone        String
+  cpf          String    @unique
+  passwordHash String    @map("password_hash")
+  address      Json?
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  pets          Pet[]
+  contracts     Contract[]
+  notifications Notification[]
+  auditLogs     AuditLog[]     @relation("AuditClient")
+
+  @@map("clients")
+}
+
+// ============================================================
+// PETS
+// ============================================================
+
+model Pet {
+  id        String     @id @default(uuid())
+  clientId  String     @map("client_id")
+  name      String
+  species   PetSpecies
+  breed     String?
+  size      PetSize?
+  birthDate DateTime?  @map("birth_date")
+  weight    Decimal?   @db.Decimal(5, 2)
+  photoUrl  String?    @map("photo_url")
+  isActive  Boolean    @default(true) @map("is_active")
+  notes     String?
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  // Relations
+  client              Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  contracts           Contract[]
+  pointTransactions   PointTransaction[]
+  reserveFund         ReserveFund?
+  rewardRedemptions   RewardRedemption[]
+  manualPayments      ManualPayment[]
+  extraContributions  ExtraContribution[]
+
+  @@map("pets")
+}
+
+// ============================================================
+// PLANS
+// ============================================================
+
+model Plan {
+  id                  String   @id @default(uuid())
+  name                String
+  description         String?
+  monthlyFee          Decimal  @map("monthly_fee") @db.Decimal(10, 2)
+  annualFee           Decimal  @map("annual_fee") @db.Decimal(10, 2)
+  pointsPerReal       Decimal  @default(1) @map("points_per_real") @db.Decimal(5, 2)
+  availablePercent    Decimal  @default(0.80) @map("available_percent") @db.Decimal(3, 2)
+  reservePercent      Decimal  @default(0.20) @map("reserve_percent") @db.Decimal(3, 2)
+  renewalBonusPercent Decimal  @default(0.05) @map("renewal_bonus_percent") @db.Decimal(3, 2)
+  loyaltyDiscount     Decimal  @default(0.20) @map("loyalty_discount") @db.Decimal(3, 2)
+  durationMonths      Int      @default(12) @map("duration_months")
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  contracts Contract[]
+
+  @@map("plans")
+}
+
+// ============================================================
+// CONTRACTS
+// ============================================================
+
+model Contract {
+  id             String         @id @default(uuid())
+  clientId       String         @map("client_id")
+  petId          String         @map("pet_id")
+  planId         String         @map("plan_id")
+  contractNumber String         @unique @map("contract_number")
+  status         ContractStatus @default(ACTIVE)
+  startDate      DateTime       @map("start_date")
+  endDate        DateTime       @map("end_date")
+  renewedAt      DateTime?      @map("renewed_at")
+  renewedFromId  String?        @map("renewed_from_id")
+  notes          String?
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  client             Client             @relation(fields: [clientId], references: [id])
+  pet                Pet                @relation(fields: [petId], references: [id])
+  plan               Plan               @relation(fields: [planId], references: [id])
+  renewedFrom        Contract?          @relation("ContractRenewal", fields: [renewedFromId], references: [id])
+  renewals           Contract[]         @relation("ContractRenewal")
+  manualPayments     ManualPayment[]
+  extraContributions ExtraContribution[]
+
+  @@index([clientId])
+  @@index([petId])
+  @@index([status])
+  @@map("contracts")
+}
+
+// ============================================================
+// MANUAL PAYMENTS
+// ============================================================
+
+model ManualPayment {
+  id            String   @id @default(uuid())
+  contractId    String   @map("contract_id")
+  petId         String   @map("pet_id")
+  adminUserId   String   @map("admin_user_id")
+  amount        Decimal  @db.Decimal(10, 2)
+  pointsGenerated Int    @map("points_generated")
+  pointsAvailable Int    @map("points_available")
+  pointsReserve   Int    @map("points_reserve")
+  referenceMonth  String? @map("reference_month")
+  paymentDate     DateTime @map("payment_date")
+  confirmedAt     DateTime @default(now()) @map("confirmed_at")
+  notes           String?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  // Relations
+  contract  Contract  @relation(fields: [contractId], references: [id])
+  pet       Pet       @relation(fields: [petId], references: [id])
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id])
+
+  @@index([contractId])
+  @@index([petId])
+  @@map("manual_payments")
+}
+
+// ============================================================
+// EXTRA CONTRIBUTIONS
+// ============================================================
+
+model ExtraContribution {
+  id              String   @id @default(uuid())
+  contractId      String   @map("contract_id")
+  petId           String   @map("pet_id")
+  adminUserId     String   @map("admin_user_id")
+  amount          Decimal  @db.Decimal(10, 2)
+  pointsGenerated Int      @map("points_generated")
+  pointsAvailable Int      @map("points_available")
+  pointsReserve   Int      @map("points_reserve")
+  contributionDate DateTime @map("contribution_date")
+  notes           String?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  // Relations
+  contract  Contract  @relation(fields: [contractId], references: [id])
+  pet       Pet       @relation(fields: [petId], references: [id])
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id])
+
+  @@index([contractId])
+  @@index([petId])
+  @@map("extra_contributions")
+}
+
+// ============================================================
+// POINT TRANSACTIONS
+// ============================================================
+
+model PointTransaction {
+  id              String          @id @default(uuid())
+  petId           String          @map("pet_id")
+  type            TransactionType
+  points          Int
+  balanceBefore   Int             @map("balance_before")
+  balanceAfter    Int             @map("balance_after")
+  description     String
+  referenceId     String?         @map("reference_id")
+  referenceType   String?         @map("reference_type")
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  // Relations
+  pet Pet @relation(fields: [petId], references: [id])
+
+  @@index([petId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("point_transactions")
+}
+
+// ============================================================
+// RESERVE FUND
+// ============================================================
+
+model ReserveFund {
+  id             String   @id @default(uuid())
+  petId          String   @unique @map("pet_id")
+  totalReserve   Int      @default(0) @map("total_reserve")
+  lastBonusAt    DateTime? @map("last_bonus_at")
+  lastBonusPoints Int?    @map("last_bonus_points")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  pet Pet @relation(fields: [petId], references: [id])
+
+  @@map("reserve_funds")
+}
+
+// ============================================================
+// SERVICE CATEGORIES
+// ============================================================
+
+model ServiceCategory {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  services Service[]
+
+  @@map("service_categories")
+}
+
+// ============================================================
+// SERVICES
+// ============================================================
+
+model Service {
+  id                String   @id @default(uuid())
+  categoryId        String   @map("category_id")
+  name              String
+  description       String?
+  basePrice         Decimal? @map("base_price") @db.Decimal(10, 2)
+  loyaltyEligible   Boolean  @default(true) @map("loyalty_eligible")
+  pointRedemptionOk Boolean  @default(true) @map("point_redemption_ok")
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  category          ServiceCategory    @relation(fields: [categoryId], references: [id])
+  rewardRedemptions RewardRedemption[]
+
+  @@map("services")
+}
+
+// ============================================================
+// REWARD REDEMPTIONS
+// ============================================================
+
+model RewardRedemption {
+  id           String           @id @default(uuid())
+  petId        String           @map("pet_id")
+  serviceId    String           @map("service_id")
+  pointsUsed   Int              @map("points_used")
+  status       RedemptionStatus @default(PENDING)
+  requestedAt  DateTime         @default(now()) @map("requested_at")
+  reviewedAt   DateTime?        @map("reviewed_at")
+  reviewedById String?          @map("reviewed_by_id")
+  completedAt  DateTime?        @map("completed_at")
+  notes        String?
+  adminNotes   String?          @map("admin_notes")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  pet        Pet        @relation(fields: [petId], references: [id])
+  service    Service    @relation(fields: [serviceId], references: [id])
+  reviewedBy AdminUser? @relation("RedemptionActionBy", fields: [reviewedById], references: [id])
+
+  @@index([petId])
+  @@index([status])
+  @@map("reward_redemptions")
+}
+
+// ============================================================
+// NOTIFICATIONS
+// ============================================================
+
+model Notification {
+  id        String           @id @default(uuid())
+  clientId  String           @map("client_id")
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  // Relations
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([readAt])
+  @@map("notifications")
+}
+
+// ============================================================
+// AUDIT LOGS
+// ============================================================
+
+model AuditLog {
+  id           String      @id @default(uuid())
+  action       AuditAction
+  entity       String
+  entityId     String      @map("entity_id")
+  adminUserId  String?     @map("admin_user_id")
+  clientId     String?     @map("client_id")
+  previousData Json?       @map("previous_data")
+  newData      Json?       @map("new_data")
+  ipAddress    String?     @map("ip_address")
+  userAgent    String?     @map("user_agent")
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  adminUser AdminUser? @relation("AuditAdminUser", fields: [adminUserId], references: [id])
+  client    Client?    @relation("AuditClient", fields: [clientId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([adminUserId])
+  @@index([clientId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
